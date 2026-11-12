@@ -3,6 +3,7 @@ from vkbottle.bot import BotLabeler, Message
 from vkbottle import Keyboard, KeyboardButtonColor, Callback
 from config import OWNER_ID
 from database.repository import Repository
+from services.google_sheets import get_sheets_service
 from utils.resolver import resolve_target_user
 from utils.formatters import get_user_mention
 
@@ -77,7 +78,7 @@ async def execute_clear(message: Message):
     ev_count = await Repository.clear_all_events(message.peer_id)
     notes_count = await Repository.clear_all_notes(message.peer_id)
 
-    sheets_service = getattr(message.state_dispenser, "sheets_service", None)
+    sheets_service = get_sheets_service()
     if sheets_service:
         await sheets_service.clear_sheets()
 
@@ -97,12 +98,13 @@ async def cmd_help(message: Message):
     lines = [
         "🤖 Список доступных команд бота:\n",
         "🎪 Мероприятия (МП):",
+        "▫️ /мп_база [название или ID] — база мероприятий (все 125 МП из списка)",
         "▫️ /мп — список занятых МП на завтра",
         "▫️ /мп сегодня — список МП на сегодня",
         "▫️ /мп 26.10.2026 — список МП на конкретную дату",
-        "▫️ /мп_занять Ник | Название | Время — занять МП на завтра",
-        "▫️ /мп_занять Ник | Название | Время | Дата — занять на конкретную дату",
-        "▫️ /мп_откат Ник | Название | Время | Причина — отменить МП",
+        "▫️ /мп_занять Ник | [ID из базы] | Время — занять МП на завтра",
+        "▫️ /мп_занять Ник | [ID из базы] | Время | Дата — занять на конкретную дату",
+        "▫️ /мп_откат Ник | [ID или Название] | Время | Причина — отменить МП",
         "▫️ /мп_время [ID] — интерактивно изменить время (кнопками утро/день/вечер)\n",
         "📋 Черный список (ЧС) и напоминания:",
         "▫️ /чс Имя | Дата_с | Дата_по | Причина — внести в ЧС",
@@ -119,3 +121,4 @@ async def cmd_help(message: Message):
 
     lines.append("🔔 Ежедневно в 09:00 МСК бот автоматически присылает утреннюю сводку мероприятий и ЧС.")
     await message.reply("\n".join(lines))
+

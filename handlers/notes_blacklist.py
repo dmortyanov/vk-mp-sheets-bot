@@ -2,6 +2,7 @@ import re
 from datetime import date, datetime
 from vkbottle.bot import BotLabeler, Message
 from database.repository import Repository
+from services.google_sheets import get_sheets_service
 from utils.resolver import parse_date_argument
 
 labeler = BotLabeler()
@@ -44,7 +45,7 @@ async def cmd_add_blacklist(message: Message, text: str = ""):
     )
 
     # Google Sheets
-    sheets_service = getattr(message.state_dispenser, "sheets_service", None)
+    sheets_service = get_sheets_service()
     if sheets_service:
         await sheets_service.append_note(
             note_id=note_id,
@@ -112,7 +113,7 @@ async def catch_natural_blacklist_phrase(message: Message):
         end_date=end_date
     )
 
-    sheets_service = getattr(message.state_dispenser, "sheets_service", None)
+    sheets_service = get_sheets_service()
     if sheets_service:
         await sheets_service.append_note(
             note_id=note_id,
@@ -130,3 +131,4 @@ async def catch_natural_blacklist_phrase(message: Message):
         f"📝 Причина: {reason.strip()}\n"
         f"📊 Запись #{note_id} внесена в Google Таблицу."
     )
+

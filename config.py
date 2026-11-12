@@ -20,3 +20,4 @@ raw_prefixes = os.getenv("COMMAND_PREFIXES", "/,!")
 COMMAND_PREFIXES = tuple(p.strip() for p in raw_prefixes.split(",") if p.strip()) or ("/", "!")
 
 DATABASE_PATH = str(BASE_DIR / "bot.db")
+

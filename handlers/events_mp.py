@@ -3,6 +3,8 @@ from datetime import date, timedelta, datetime
 from vkbottle.bot import BotLabeler, Message
 from vkbottle import Keyboard, KeyboardButtonColor, Callback
 from database.repository import Repository
+from database.mp_catalog import MP_CATALOG, get_mp_title_by_id, search_mp_catalog
+from services.google_sheets import get_sheets_service
 from utils.resolver import parse_date_argument
 
 labeler = BotLabeler()
@@ -50,30 +52,101 @@ async def cmd_mp_list(message: Message, arg: str = ""):
     await message.reply("\n".join(lines))
 
 
+@labeler.message(text=["/мп_база <query>", "/мп_база", "мп_база <query>", "мп_база", "/мп_каталог <query>", "/мп_каталог", "мп_каталог", "/мп_список"])
+async def cmd_mp_catalog(message: Message, query: str = ""):
+    """Просмотр базы доступных мероприятий и поиск по ID или названию"""
+    q = query.strip()
+    if q:
+        # Если ввели число — ищем конкретный ID
+        if q.isdigit():
+            mp_id = int(q)
+            title = get_mp_title_by_id(mp_id)
+            if title:
+                return await message.reply(
+                    f"🎯 Мероприятие по ID #{mp_id}:\n"
+                    f"«{title}»\n\n"
+                    f"💡 Чтобы занять: /мп_занять Ник | {mp_id} | 18:00"
+                )
+            else:
+                return await message.reply(f"❌ Мероприятие с ID #{mp_id} не найдено в базе (доступны с 1 по 125).")
+
+        # Поиск по названию
+        results = search_mp_catalog(q)
+        if not results:
+            return await message.reply(f"🔍 По запросу «{q}» ничего не найдено в базе МП.")
+
+        lines = [f"🔍 Результаты поиска по «{q}» ({len(results)}):\n"]
+        for mp_id, title in results[:20]:
+            lines.append(f"• ID #{mp_id} — {title}")
+        if len(results) > 20:
+            lines.append(f"\n...и ещё {len(results) - 20} мероприятий. Уточните запрос.")
+        lines.append("\n💡 Чтобы занять: /мп_занять Ник | [ID] | Время")
+        return await message.reply("\n".join(lines))
+
+    # Если запрос пустой — выводим справку и первые МП
+    lines = [
+        "📚 База мероприятий (всего 125 МП):\n",
+        "💡 Вручную писать название нельзя, МП занимаются строго по ID из базы!\n",
+        "🔍 Как найти ID нужного МП:",
+        "▫️ /мп_база гонки — найти все гонки",
+        "▫️ /мп_база снайпер — найти снайперов",
+        "▫️ /мп_база 18 — узнать название МП #18\n",
+        "📌 Примеры популярных МП из базы:"
+    ]
+    sample_ids = [1, 2, 8, 18, 31, 41, 50, 72, 88, 95]
+    for s_id in sample_ids:
+        lines.append(f"• ID #{s_id} — {get_mp_title_by_id(s_id)}")
+
+    lines.append("\n💡 Чтобы занять мероприятие:")
+    lines.append("👉 /мп_занять Ник | [ID из базы] | Время")
+    await message.reply("\n".join(lines))
+
+
 @labeler.message(text=["/мп_занять <text>", "/мп_занять", "мп_занять <text>", "мп_занять"])
 async def cmd_mp_take(message: Message, text: str = ""):
     """
-    Занять мероприятие:
-    Формат: Ник | Название | Время | [Дата]
-    Пример: Alex | Захват поезда | 18:00
-    Пример с датой: Alex | Захват поезда | 18:00 | 26.10.2026
+    Занять мероприятие строго по ID из базы:
+    Формат: Ник | ID_МП | Время | [Дата]
+    Пример: Alex | 18 | 18:00
+    Пример с датой: Alex | 18 | 18:00 | 26.10.2026
     """
     if not text.strip():
         return await message.reply(
             "📋 Формат команды /мп_занять:\n\n"
-            "▫️ /мп_занять Ник | Название МП | Время\n"
-            "▫️ /мп_занять Ник | Название МП | Время | Дата\n\n"
-            "Пример: /мп_занять Alex | Битва за завод | 18:00\n"
-            "Если дата не указана, мероприятие занимает слот на завтра."
+            "▫️ /мп_занять Ник | ID_МП | Время\n"
+            "▫️ /мп_занять Ник | ID_МП | Время | Дата\n\n"
+            "⚠️ ВНИМАНИЕ: Название МП вводить вручную нельзя, указывайте только числовой ID из базы!\n\n"
+            "Пример: /мп_занять Alex | 18 | 18:00\n"
+            "💡 Список и поиск ID мероприятий: /мп_база"
         )
 
     parts = [p.strip() for p in text.split("|")]
     if len(parts) < 3:
-        return await message.reply("❌ Недостаточно данных. Используйте разделитель | (Ник | Название | Время)")
+        return await message.reply(
+            "❌ Недостаточно данных. Используйте разделитель |:\n"
+            "/мп_занять Ник | ID_МП | Время"
+        )
 
     nickname = parts[0]
-    title = parts[1]
+    raw_mp_id = parts[1]
     time_slot = parts[2]
+
+    # Валидация ID мероприятия: обязательно должно быть числом из базы
+    if not raw_mp_id.isdigit():
+        return await message.reply(
+            f"❌ Ошибка! «{raw_mp_id}» не является ID мероприятия.\n\n"
+            "⚠️ Название МП вводить вручную запрещено! Укажите числовой ID из базы.\n"
+            "💡 Найти ID нужного мероприятия: /мп_база <название>\n"
+            "Пример: /мп_занять {nickname} | 18 | {time_slot}"
+        )
+
+    mp_id = int(raw_mp_id)
+    title = get_mp_title_by_id(mp_id)
+    if not title:
+        return await message.reply(
+            f"❌ Мероприятие с ID #{mp_id} отсутствует в базе!\n"
+            "Доступны ID от 1 до 125. Посмотреть базу: /мп_база"
+        )
 
     # Дата (по умолчанию завтра)
     if len(parts) >= 4 and parts[3]:
@@ -84,7 +157,7 @@ async def cmd_mp_take(message: Message, text: str = ""):
     else:
         event_date = (date.today() + timedelta(days=1)).strftime("%Y-%m-%d")
 
-    # Автоматическое определение категории времени (утро/день/вечер) если возможно
+    # Автоматическое определение категории времени (утро/день/вечер)
     time_category = ""
     lower_time = time_slot.lower()
     if any(w in lower_time for w in ["утро", "утром"]):
@@ -109,14 +182,14 @@ async def cmd_mp_take(message: Message, text: str = ""):
         peer_id=message.peer_id,
         user_id=message.from_id,
         nickname=nickname,
-        title=title,
+        title=f"#{mp_id} {title}",
         event_date=event_date,
         time_slot=time_slot,
         time_category=time_category
     )
 
-    # Синхронизация с Google Sheets (через контекст или глобальный сервис)
-    sheets_service = getattr(message.state_dispenser, "sheets_service", None)
+    # Синхронизация с Google Sheets
+    sheets_service = get_sheets_service()
     if sheets_service:
         await sheets_service.append_event_mp(
             event_id=event_id,
@@ -124,15 +197,15 @@ async def cmd_mp_take(message: Message, text: str = ""):
             time_slot=time_slot,
             time_category=time_category,
             nickname=nickname,
-            title=title
+            title=f"#{mp_id} {title}"
         )
 
     cat_text = f" ({time_category})" if time_category else ""
     await message.reply(
         f"✅ Мероприятие успешно занято!\n\n"
-        f"🆔 ID записи: #{event_id}\n"
+        f"🆔 ID записи в таблице: #{event_id}\n"
+        f"🎪 Мероприятие: [#{mp_id}] «{title}»\n"
         f"👤 Никнейм: {nickname}\n"
-        f"🎪 Мероприятие: {title}\n"
         f"🕒 Время: {time_slot}{cat_text}\n"
         f"📅 Дата: {event_date}\n\n"
         f"📊 Данные сохранены и отправлены в Google Таблицу."
@@ -143,44 +216,66 @@ async def cmd_mp_take(message: Message, text: str = ""):
 async def cmd_mp_rollback(message: Message, text: str = ""):
     """
     Отменить МП:
-    Формат: Никнейм | Название мп | время | причина отката
+    Формат: Никнейм | ID_МП (или Название) | Время | Причина отката
     """
     if not text.strip():
         return await message.reply(
             "📋 Формат команды /мп_откат:\n\n"
-            "▫️ /мп_откат Никнейм | Название МП | Время | Причина отката\n\n"
-            "Пример: /мп_откат Alex | Захват поезда | 18:00 | Не собрали состав"
+            "▫️ /мп_откат Никнейм | ID_МП (или название) | Время | Причина отката\n\n"
+            "Пример: /мп_откат Alex | 18 | 18:00 | Не собрали состав"
         )
 
     parts = [p.strip() for p in text.split("|")]
     if len(parts) < 4:
-        return await message.reply("❌ Укажите все 4 параметра через | (Ник | Название | Время | Причина)")
+        return await message.reply("❌ Укажите все 4 параметра через | (Ник | ID МП | Время | Причина)")
 
     nickname = parts[0]
-    title = parts[1]
+    target_mp = parts[1]
     time_slot = parts[2]
     reason = parts[3]
 
+    # Если указали ID МП — преобразуем в полное название
+    if target_mp.isdigit():
+        catalog_id = int(target_mp)
+        cat_title = get_mp_title_by_id(catalog_id)
+        if cat_title:
+            title_to_find = f"#{catalog_id} {cat_title}"
+        else:
+            title_to_find = target_mp
+    else:
+        title_to_find = target_mp
+
+    # Пробуем найти
     cancelled_id = await Repository.cancel_event_mp(
         peer_id=message.peer_id,
         nickname=nickname,
-        title=title,
+        title=title_to_find,
         time_slot=time_slot,
         reason=reason
     )
+
+    # Если не нашли по точному заголовку, попробуем поиск без префикса '#'
+    if not cancelled_id and not target_mp.isdigit():
+        cancelled_id = await Repository.cancel_event_mp(
+            peer_id=message.peer_id,
+            nickname=nickname,
+            title=target_mp,
+            time_slot=time_slot,
+            reason=reason
+        )
 
     if not cancelled_id:
         return await message.reply("❌ Активное мероприятие с такими параметрами не найдено.")
 
     # Синхронизация статуса отката с Google Sheets
-    sheets_service = getattr(message.state_dispenser, "sheets_service", None)
+    sheets_service = get_sheets_service()
     if sheets_service:
         await sheets_service.update_event_status_cancelled(cancelled_id, reason)
 
     await message.reply(
         f"⚠️ Мероприятие #{cancelled_id} успешно отменено (откат)!\n\n"
         f"👤 Никнейм: {nickname}\n"
-        f"🎪 Мероприятие: {title}\n"
+        f"🎪 Мероприятие: {title_to_find}\n"
         f"📝 Причина: {reason}\n\n"
         f"Статус обновлен в базе и Google Таблице."
     )
@@ -248,3 +343,4 @@ async def cmd_mp_manual_time(message: Message, event_id: str, new_time: str):
 
     await Repository.update_event_time(ev_id, new_time_slot=new_time, new_category="")
     await message.reply(f"✅ Время мероприятия #{ev_id} успешно изменено на: {new_time}")
+

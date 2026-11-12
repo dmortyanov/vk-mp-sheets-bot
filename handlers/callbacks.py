@@ -67,3 +67,4 @@ async def handle_callback(event: MessageEvent):
             random_id=0
         )
         return
+

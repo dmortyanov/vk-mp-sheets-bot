@@ -4,7 +4,7 @@ import logging
 from vkbottle import Bot
 from config import VK_TOKEN, GOOGLE_SERVICE_ACCOUNT_FILE, GOOGLE_SPREADSHEET_ID
 from database.db import init_db
-from services.google_sheets import GoogleSheetsService
+from services.google_sheets import init_sheets_service, get_sheets_service
 from services.scheduler import setup_scheduler
 from handlers import (
     owner_labeler,
@@ -29,20 +29,16 @@ async def main():
     await init_db()
 
     # Инициализация сервиса Google Sheets
-    sheets_service = GoogleSheetsService(
+    sheets_service = init_sheets_service(
         credentials_path=GOOGLE_SERVICE_ACCOUNT_FILE,
         spreadsheet_id=GOOGLE_SPREADSHEET_ID
     )
-    sheets_connected = sheets_service.init_service()
-    if sheets_connected:
+    if sheets_service and sheets_service._enabled:
         logger.info("📊 Сервис Google Таблиц успешно подключен и активен.")
     else:
         logger.warning("⚠️ Сервис Google Таблиц работает в локальном режиме (файл ключа или ID таблицы не настроены).")
 
     bot = Bot(token=VK_TOKEN)
-
-    # Пробрасываем экземпляр sheets_service через state_dispenser, чтобы хэндлеры имели к нему доступ
-    setattr(bot.state_dispenser, "sheets_service", sheets_service)
 
     # Регистрация хэндлеров
     bot.labeler.load(owner_labeler)
@@ -61,3 +57,4 @@ if __name__ == "__main__":
         asyncio.run(main())
     except (KeyboardInterrupt, SystemExit):
         logger.info("Бот остановлен пользователем.")
+

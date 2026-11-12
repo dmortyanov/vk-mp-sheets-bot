@@ -50,3 +50,4 @@ async def init_db():
 
 def get_db():
     return aiosqlite.connect(DATABASE_PATH)
+

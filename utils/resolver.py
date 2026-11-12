@@ -67,3 +67,4 @@ def parse_date_argument(date_raw: str) -> Optional[str]:
         pass
 
     return None
+

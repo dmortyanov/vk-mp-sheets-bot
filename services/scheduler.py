@@ -70,3 +70,4 @@ def setup_scheduler(api) -> AsyncIOScheduler:
     scheduler.start()
     logger.info("Планировщик задач успешно запущен (09:00 МСК ежедневно).")
     return scheduler
+

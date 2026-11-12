@@ -158,3 +158,4 @@ class Repository:
             async with db.execute("SELECT DISTINCT peer_id FROM events_mp UNION SELECT peer_id FROM chat_settings") as cursor:
                 rows = await cursor.fetchall()
                 return [r[0] for r in rows if r[0] > 0]
+

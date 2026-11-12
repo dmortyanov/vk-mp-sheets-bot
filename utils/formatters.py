@@ -10,3 +10,4 @@ async def get_user_mention(user_id: int, api) -> str:
     except Exception:
         pass
     return f"[id{user_id}|Пользователь]"
+
