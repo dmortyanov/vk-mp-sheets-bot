@@ -15,8 +15,9 @@ CATALOG_SHEET = "Справочник МП"
 HEADERS = [
     "Номер МП", "ID МП", "Название МП", "Ссылка", "Время проведения",
     "Точка телепорта (Факт)", "Точка телепорта (План)", "Призовой фонд", "Проводящий (Ник)",
+    "Проблемы после занятия",
 ]
-COL_WIDTHS = [110, 70, 240, 180, 150, 210, 210, 140, 170]
+COL_WIDTHS = [110, 70, 240, 180, 150, 210, 210, 140, 170, 220]
 FIRST_DATA_ROW = 4
 PREFILL_ROWS = 30  # сколько строк размечаем заранее
 
@@ -221,7 +222,7 @@ class GoogleSheetsService:
             title = info[1] if info else ""
             participants = info[2] if info else ""
             prize = info[3] if info else ""
-            ws.update([[f["A"], mp_id, title, "", time_slot, "", participants, prize, nickname]],
+            ws.update([[f["A"], mp_id, title, "", time_slot, "", participants, prize, nickname, ""]],
                       f"A{row}", value_input_option="USER_ENTERED")
             if row >= FIRST_DATA_ROW + PREFILL_ROWS:  # строка за пределами разметки — оформляем
                 sid = ws.id
@@ -246,6 +247,17 @@ class GoogleSheetsService:
             if row:
                 ws.update_acell(f"E{row}", new_time)
         await self._run(_upd)
+
+    async def add_report(self, event_date: str, mp_id: int, time_slot: str, link: str, people_count: str, issues: str):
+        """Записывает отчёт о проведении МП: ссылку (D), факт людей (F) и проблемы (J)"""
+        def _rep():
+            ws = self._get_or_create_day_sheet(event_date)
+            row = self._find_row(ws, mp_id, time_slot)
+            if row:
+                ws.update_acell(f"D{row}", link)
+                ws.update_acell(f"F{row}", people_count)
+                ws.update_acell(f"J{row}", issues)
+        await self._run(_rep)
 
     async def clear_sheets(self):
         """Удаляет все листы дат (справочник не трогаем)"""

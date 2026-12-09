@@ -287,3 +287,65 @@ async def cmd_mp_manual_time(message: Message, event_id: str, new_time: str):
         return await message.reply("❌ Запись не найдена.")
     await apply_new_time(event, new_time)
     await message.reply(f"✅ Время МП {event['title']} изменено: {event['time_slot']} → {new_time}")
+
+
+@labeler.message(text=["/отчет <text>", "/отчет", "/отчёт <text>", "/отчёт", "отчет <text>", "отчет"])
+async def cmd_mp_report(message: Message, text: str = ""):
+    """
+    Отчёт о проведённом МП (может сдать только тот, кто занимал это МП):
+    Формат: /отчет <номер_записи> | <ссылка> | <кол-во_людей> | [проблемы]
+    или через пробелы: /отчет <номер_записи> <ссылка> <кол-во_людей> [проблемы...]
+    """
+    raw = text.strip()
+    if not raw:
+        return await message.reply(
+            "📋 Формат команды /отчет:\n\n"
+            "▫️ /отчет <номер_записи> <ссылка> <кол-во_людей> [проблемы]\n"
+            "▫️ /отчет <номер_записи> | <ссылка> | <кол-во_людей> | [проблемы]\n\n"
+            "Пример: /отчет 5 https://vk.com/... 35 Проблем не было\n"
+            "💡 Номер записи можно посмотреть в /мп"
+        )
+
+    if "|" in raw:
+        parts = [p.strip() for p in raw.split("|")]
+        if len(parts) < 3:
+            return await message.reply("❌ Укажите минимум 3 параметра: номер записи, ссылку и количество людей.")
+        ev_id_raw, link, people_count = parts[0], parts[1], parts[2]
+        issues = parts[3] if len(parts) > 3 and parts[3] else "Нет"
+    else:
+        tokens = raw.split(maxsplit=3)
+        if len(tokens) < 3:
+            return await message.reply("❌ Укажите минимум 3 параметра: номер записи, ссылку и количество людей.")
+        ev_id_raw, link, people_count = tokens[0], tokens[1], tokens[2]
+        issues = tokens[3].strip() if len(tokens) > 3 and tokens[3].strip() else "Нет"
+
+    if not ev_id_raw.lstrip("#").isdigit():
+        return await message.reply("❌ Первым параметром укажите числовой номер записи (видно в /мп).")
+
+    ev_id = int(ev_id_raw.lstrip("#"))
+    event = await Repository.get_event_by_id(ev_id)
+    if not event or event.get("peer_id") != message.peer_id:
+        return await message.reply(f"❌ Запись #{ev_id} не найдена в этой беседе.")
+
+    if event.get("user_id") != message.from_id:
+        return await message.reply("❌ Отчёт может сдать только тот, кто занимал и проводил это МП!")
+
+    sheets = get_sheets_service()
+    m = re.match(r"#(\d+)", event["title"])
+    if sheets and m:
+        await sheets.add_report(
+            event_date=event["event_date"],
+            mp_id=int(m.group(1)),
+            time_slot=event["time_slot"],
+            link=link,
+            people_count=people_count,
+            issues=issues,
+        )
+
+    await message.reply(
+        f"✅ Отчёт по МП {event['title']} принят!\n\n"
+        f"🔗 Ссылка: {link}\n"
+        f"👥 Было людей: {people_count}\n"
+        f"⚠️ Проблемы: {issues}\n\n"
+        f"📊 Данные записаны в Google Таблицу."
+    )
