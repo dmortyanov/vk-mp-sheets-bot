@@ -173,7 +173,7 @@ async def cmd_mp_take(message: Message, text: str = ""):
 
     sheets = get_sheets_service()
     if sheets:
-        await sheets.add_mp(event_date, mp_id, time_slot, nickname)
+        await sheets.add_mp(event_date, mp_id, time_slot, nickname, record_id)
 
     await message.reply(
         f"✅ МП успешно занято!\n\n"
@@ -293,66 +293,49 @@ async def cmd_mp_manual_time(message: Message, event_id: str, new_time: str):
 async def cmd_mp_report(message: Message, text: str = ""):
     """
     Отчёт о проведённом МП (может сдать только тот, кто занимал это МП):
-    Формат: /отчет <ID_МП> [Дата] <Время> <Ссылка> <Люди> [Проблемы]
-    или через |: /отчет <ID_МП> | <Время> | <Ссылка> | <Люди> | [Проблемы]
+    Формат: /отчет <номер_записи> <ссылка> <кол-во_людей> [проблемы]
+    или через |: /отчет <номер_записи> | <ссылка> | <кол-во_людей> | [проблемы]
     """
     raw = text.strip()
     if not raw:
         return await message.reply(
             "📋 Формат команды /отчет:\n\n"
-            "▫️ /отчет <ID_МП> <Время> <Ссылка> <Люди> [Проблемы]\n"
-            "▫️ /отчет <ID_МП> <Дата> <Время> <Ссылка> <Люди> [Проблемы]\n\n"
-            "Пример (за сегодня): /отчет 23 13:00 https://vk.com/... 35 Проблем не было\n"
-            "Пример (за другую дату): /отчет 23 10.12.2026 13:00 https://vk.com/... 35"
+            "▫️ /отчет <номер_записи> <ссылка> <кол-во_людей> [проблемы]\n"
+            "▫️ /отчет <номер_записи> | <ссылка> | <кол-во_людей> | [проблемы]\n\n"
+            "Пример: /отчет 5 https://vk.com/... 35 Проблем не было\n"
+            "💡 Номер записи указан в первом столбце таблицы и в /мп"
         )
 
-    event_date = date.today().strftime("%Y-%m-%d")
     if "|" in raw:
         parts = [p.strip() for p in raw.split("|")]
-        for i in range(len(parts) - 1, 0, -1):
-            if DATE_TOKEN.match(parts[i]):
-                parsed_d = parse_date_argument(parts.pop(i))
-                if parsed_d:
-                    event_date = parsed_d
-                break
-        if len(parts) < 4:
-            return await message.reply("❌ Укажите: ID_МП | Время | Ссылка | Кол-во людей | [Проблемы]")
-        mp_raw, time_slot, link, people_count = parts[0], parts[1], parts[2], parts[3]
-        issues = parts[4] if len(parts) > 4 and parts[4] else "Нет"
+        if len(parts) < 3:
+            return await message.reply("❌ Укажите минимум 3 параметра: номер записи, ссылку и количество людей.")
+        ev_id_raw, link, people_count = parts[0], parts[1], parts[2]
+        issues = parts[3] if len(parts) > 3 and parts[3] else "Нет"
     else:
-        tokens = raw.split()
-        for i in range(len(tokens) - 1, 0, -1):
-            if DATE_TOKEN.match(tokens[i]):
-                parsed_d = parse_date_argument(tokens.pop(i))
-                if parsed_d:
-                    event_date = parsed_d
-                break
-        if len(tokens) < 4:
-            return await message.reply("❌ Укажите: ID_МП Время Ссылка Кол-во_людей [Проблемы]")
-        mp_raw, time_slot, link, people_count = tokens[0], tokens[1], tokens[2], tokens[3]
-        issues = " ".join(tokens[4:]).strip() if len(tokens) > 4 else "Нет"
+        tokens = raw.split(maxsplit=3)
+        if len(tokens) < 3:
+            return await message.reply("❌ Укажите минимум 3 параметра: номер записи, ссылку и количество людей.")
+        ev_id_raw, link, people_count = tokens[0], tokens[1], tokens[2]
+        issues = tokens[3].strip() if len(tokens) > 3 and tokens[3].strip() else "Нет"
 
-    mp_id = find_mp_id(mp_raw)
-    if not mp_id:
-        return await message.reply(f"❌ МП «{mp_raw}» не найдено в базе. Укажите ID из /мп_база.")
+    if not ev_id_raw.lstrip("#").isdigit():
+        return await message.reply("❌ Первым параметром укажите числовой номер записи (видно в таблице и в /мп).")
 
-    title = get_mp_title_by_id(mp_id)
-    full_title = f"#{mp_id} {title}"
-    event = await Repository.find_active_event(message.peer_id, event_date, full_title, time_slot)
-    if not event:
-        return await message.reply(
-            f"❌ Активное МП «{title}» на {time_slot} ({fmt_date(event_date)}) не найдено.\n"
-            f"💡 Если МП было не сегодня, укажите дату: /отчет {mp_id} ДД.ММ.ГГГГ {time_slot} ..."
-        )
+    ev_id = int(ev_id_raw.lstrip("#"))
+    event = await Repository.get_event_by_id(ev_id)
+    if not event or event.get("peer_id") != message.peer_id:
+        return await message.reply(f"❌ Запись #{ev_id} не найдена в этой беседе.")
 
     if event.get("user_id") != message.from_id:
         return await message.reply("❌ Отчёт может сдать только тот, кто занимал и проводил это МП!")
 
     sheets = get_sheets_service()
-    if sheets:
+    m = re.match(r"#(\d+)", event["title"])
+    if sheets and m:
         await sheets.add_report(
             event_date=event["event_date"],
-            mp_id=mp_id,
+            mp_id=int(m.group(1)),
             time_slot=event["time_slot"],
             link=link,
             people_count=people_count,
@@ -360,7 +343,7 @@ async def cmd_mp_report(message: Message, text: str = ""):
         )
 
     await message.reply(
-        f"✅ Отчёт по МП {full_title} ({fmt_date(event_date)}, {event['time_slot']}) принят!\n\n"
+        f"✅ Отчёт по МП {event['title']} (запись {ev_id}) принят!\n\n"
         f"🔗 Ссылка: {link}\n"
         f"👥 Было людей: {people_count}\n"
         f"⚠️ Проблемы: {issues}\n\n"
