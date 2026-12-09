@@ -36,8 +36,10 @@ def parse_mp_args(text: str):
 
     tokens = text.split()
     date_raw = ""
-    if len(tokens) >= 4 and DATE_TOKEN.match(tokens[-1]):
-        date_raw = tokens.pop()
+    for i in range(len(tokens) - 1, 0, -1):
+        if DATE_TOKEN.match(tokens[i]):
+            date_raw = tokens.pop(i)
+            break
     if len(tokens) < 3:
         return None
     return tokens[0], " ".join(tokens[1:-1]), tokens[-1], date_raw
