@@ -216,7 +216,12 @@ class GoogleSheetsService:
             col_b = ws.col_values(2)[FIRST_DATA_ROW - 1:]
             row = FIRST_DATA_ROW + next((i for i, v in enumerate(col_b) if not str(v).strip()), len(col_b))
             f = _row_formulas(row)
-            ws.update([[f["A"], mp_id, f["C"], "", time_slot, "", f["G"], f["H"], nickname]],
+            # Берём название, участников и приз напрямую из справочника
+            info = next((r for r in MP_CATALOG_FULL if r[0] == mp_id), None)
+            title = info[1] if info else ""
+            participants = info[2] if info else ""
+            prize = info[3] if info else ""
+            ws.update([[f["A"], mp_id, title, "", time_slot, "", participants, prize, nickname]],
                       f"A{row}", value_input_option="USER_ENTERED")
             if row >= FIRST_DATA_ROW + PREFILL_ROWS:  # строка за пределами разметки — оформляем
                 sid = ws.id
