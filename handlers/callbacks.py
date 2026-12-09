@@ -30,6 +30,8 @@ async def handle_callback(event: MessageEvent):
             return await event.show_snackbar("❌ Мероприятие не найдено")
 
         await Repository.update_event_time(ev_id, new_time, cat)
+        from handlers.events_mp import apply_new_time
+        await apply_new_time(event_data, new_time, cat)
         await event.show_snackbar(f"✅ Время МП #{ev_id} изменено на {new_time} ({cat})")
 
         # Отправляем сообщение в чат

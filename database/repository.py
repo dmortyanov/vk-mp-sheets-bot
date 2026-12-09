@@ -77,6 +77,28 @@ class Repository:
             return event_id
 
     @staticmethod
+    async def find_active_event(peer_id: int, event_date: str, title: str, time_slot: str) -> Optional[Dict[str, Any]]:
+        """Ищет активное МП по дате, названию (#id Название) и времени"""
+        async with get_db() as db:
+            db.row_factory = lambda c, r: dict(zip([col[0] for col in c.description], r))
+            async with db.execute(
+                """
+                SELECT * FROM events_mp
+                WHERE peer_id = ? AND event_date = ? AND LOWER(title) = LOWER(?)
+                  AND REPLACE(time_slot, ' ', '') = REPLACE(?, ' ', '') AND status = 'active'
+                ORDER BY id DESC LIMIT 1
+                """,
+                (peer_id, event_date, title.strip(), time_slot.strip())
+            ) as cursor:
+                return await cursor.fetchone()
+
+    @staticmethod
+    async def update_event_nickname(event_id: int, nickname: str):
+        async with get_db() as db:
+            await db.execute("UPDATE events_mp SET nickname = ? WHERE id = ?", (nickname, event_id))
+            await db.commit()
+
+    @staticmethod
     async def update_event_time(event_id: int, new_time_slot: str, new_category: str = "") -> bool:
         """Обновляет время проведения МП"""
         async with get_db() as db:
