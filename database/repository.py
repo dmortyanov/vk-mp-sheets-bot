@@ -1,4 +1,4 @@
-from typing import List, Dict, Any, Optional
+﻿from typing import List, Dict, Any, Optional
 from datetime import datetime, date
 from database.db import get_db
 
@@ -121,53 +121,6 @@ class Repository:
         """Полная очистка данных МП в беседе"""
         async with get_db() as db:
             cursor = await db.execute("DELETE FROM events_mp WHERE peer_id = ?", (peer_id,))
-            await db.commit()
-            return cursor.rowcount
-
-    # --- ЗАМЕТКИ / ЧС / НАПОМИНАНИЯ ---
-
-    @staticmethod
-    async def add_note_blacklist(
-        peer_id: int,
-        author_id: int,
-        target_user: str,
-        note_text: str,
-        start_date: str,
-        end_date: Optional[str] = None
-    ) -> int:
-        """Добавляет информацию (например, занесение в ЧС с X по Y число)"""
-        async with get_db() as db:
-            cursor = await db.execute(
-                """
-                INSERT INTO notes_blacklist (peer_id, author_id, target_user, note_text, start_date, end_date)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (peer_id, author_id, target_user, note_text, start_date, end_date)
-            )
-            await db.commit()
-            return cursor.lastrowid
-
-    @staticmethod
-    async def get_notes_for_date(peer_id: int, target_date: str) -> List[Dict[str, Any]]:
-        """Получает заметки и записи ЧС, активные на указанную дату"""
-        async with get_db() as db:
-            db.row_factory = lambda c, r: dict(zip([col[0] for col in c.description], r))
-            async with db.execute(
-                """
-                SELECT * FROM notes_blacklist
-                WHERE peer_id = ? AND is_active = 1
-                  AND start_date <= ? AND (end_date IS NULL OR end_date >= ?)
-                ORDER BY id ASC
-                """,
-                (peer_id, target_date, target_date)
-            ) as cursor:
-                return await cursor.fetchall()
-
-    @staticmethod
-    async def clear_all_notes(peer_id: int) -> int:
-        """Очистка всех заметок / ЧС в беседе"""
-        async with get_db() as db:
-            cursor = await db.execute("DELETE FROM notes_blacklist WHERE peer_id = ?", (peer_id,))
             await db.commit()
             return cursor.rowcount
 

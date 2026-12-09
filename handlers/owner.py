@@ -76,7 +76,6 @@ async def cmd_clear_request(message: Message):
 
 async def execute_clear(message: Message):
     ev_count = await Repository.clear_all_events(message.peer_id)
-    notes_count = await Repository.clear_all_notes(message.peer_id)
 
     sheets_service = get_sheets_service()
     if sheets_service:
@@ -85,7 +84,6 @@ async def execute_clear(message: Message):
     await message.answer(
         f"🧹 Очистка данных успешно завершена!\n\n"
         f"• Удалено мероприятий: {ev_count}\n"
-        f"• Удалено записей ЧС: {notes_count}\n"
         f"• Google Таблица приведена в исходный вид (очищены строки)."
     )
 
@@ -106,10 +104,6 @@ async def cmd_help(message: Message):
         "▫️ /мп_занять Ник | [ID из базы] | Время | Дата — занять на конкретную дату",
         "▫️ /замена Ник Название(или ID) Время [Дата] — заменить проводящего",
         "▫️ /мп_время [ID] — интерактивно изменить время (кнопками утро/день/вечер)\n",
-        "📋 Черный список (ЧС) и напоминания:",
-        "▫️ /чс Имя | Дата_с | Дата_по | Причина — внести в ЧС",
-        "▫️ /чс_список — список активных записей ЧС на сегодня",
-        "▫️ Бот также автоматически понимает: «Коля был занесен в ЧС с 09.11 по 15.11»\n"
     ]
 
     if is_user_owner:
@@ -119,6 +113,6 @@ async def cmd_help(message: Message):
             "▫️ /очистка — очистить данные МП и Google Таблицу\n"
         ])
 
-    lines.append("🔔 Ежедневно в 09:00 МСК бот автоматически присылает утреннюю сводку мероприятий и ЧС.")
+    lines.append("🔔 Ежедневно в 08:00 МСК бот автоматически присылает утреннюю сводку мероприятий.")
     await message.reply("\n".join(lines))
 

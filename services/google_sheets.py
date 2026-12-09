@@ -10,7 +10,6 @@ from database.mp_catalog import MP_CATALOG_FULL
 logger = logging.getLogger(__name__)
 
 CATALOG_SHEET = "Справочник МП"
-NOTES_SHEET = "ЧС и Заметки"
 
 # Колонки листа дня (как в «Проведение Мп.xlsx» + колонка проводящего для /замена)
 HEADERS = [
@@ -109,16 +108,6 @@ class GoogleSheetsService:
                 ws.format("A1:D1", {"backgroundColor": C_YELLOW, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"})
                 ws.format(f"A2:D{len(MP_CATALOG_FULL) + 1}", {"horizontalAlignment": "CENTER"})
                 book.batch_update({"requests": [self._width_req(ws.id, i, w) for i, w in enumerate([70, 240, 180, 110])]})
-
-            if NOTES_SHEET not in titles:
-                ws = book.add_worksheet(title=NOTES_SHEET, rows="500", cols="7")
-                ws.append_row(["ID", "Пользователь/Ник", "Информация / Заметка", "Дата с", "Дата по", "Статус", "Дата создания"])
-                ws.freeze(rows=1)
-                ws.format("A1:G1", {
-                    "backgroundColor": {"red": 0.45, "green": 0.15, "blue": 0.18},
-                    "horizontalAlignment": "CENTER",
-                    "textFormat": {"foregroundColor": C_WHITE, "bold": True},
-                })
         except Exception as e:
             logger.error(f"Ошибка подготовки базовых листов: {e}")
 
@@ -253,25 +242,13 @@ class GoogleSheetsService:
                 ws.update_acell(f"E{row}", new_time)
         await self._run(_upd)
 
-    async def append_note(self, note_id: int, target_user: str, note_text: str, start_date: str, end_date: Optional[str]):
-        def _note():
-            ws = self._book().worksheet(NOTES_SHEET)
-            ws.append_row([note_id, target_user, note_text, start_date, end_date or "Бессрочно", "В ЧС",
-                           datetime.now().strftime("%d.%m.%Y %H:%M")])
-        await self._run(_note)
-
     async def clear_sheets(self):
-        """Удаляет все листы дат и очищает ЧС (справочник не трогаем)"""
+        """Удаляет все листы дат (справочник не трогаем)"""
         def _clear():
             book = self._book()
             for ws in book.worksheets():
                 if DATE_SHEET_RE.match(ws.title):
                     book.del_worksheet(ws)
-            try:
-                ws = book.worksheet(NOTES_SHEET)
-                ws.batch_clear(["A2:G"])
-            except Exception:
-                pass
         await self._run(_clear)
 
 

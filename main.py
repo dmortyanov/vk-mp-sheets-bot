@@ -9,7 +9,6 @@ from services.scheduler import setup_scheduler
 from handlers import (
     owner_labeler,
     events_mp_labeler,
-    notes_blacklist_labeler,
     callbacks_labeler
 )
 
@@ -43,7 +42,6 @@ async def main():
     # Регистрация хэндлеров
     bot.labeler.load(owner_labeler)
     bot.labeler.load(events_mp_labeler)
-    bot.labeler.load(notes_blacklist_labeler)
     bot.labeler.load(callbacks_labeler)
 
     # Запуск планировщика ежедневных уведомлений
