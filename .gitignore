@@ -7,4 +7,6 @@ __pycache__/
 venv/
 .venv/
 *.log
+.vkbottle/
+*.xlsx
 *.xlsx
