@@ -3,6 +3,7 @@ import json
 from datetime import date, timedelta
 from vkbottle.bot import BotLabeler, Message
 from vkbottle import Keyboard, KeyboardButtonColor, Callback
+from config import OWNER_ID
 from database.repository import Repository
 from database.mp_catalog import get_mp_title_by_id, search_mp_catalog, find_mp_id
 from services.google_sheets import get_sheets_service
@@ -85,8 +86,10 @@ async def cmd_mp_list(message: Message, arg: str = ""):
 
     lines = [f"📅 Занятые МП на {fmt_date(target_date)}:\n"]
     for idx, ev in enumerate(events, 1):
-        lines.append(f"{idx}. {ev['time_slot']} — {ev['title']} (Ник: {ev['nickname']}) [запись {ev['id']}]")
+        clean_title = re.sub(r"^#\d+\s+", "", ev["title"])
+        lines.append(f"{idx}. {ev['time_slot']} — {clean_title} (Ник: {ev['nickname']}) [запись {ev['id']}]")
     lines.append("\n💡 Изменить время: /мп_время [номер записи]")
+    lines.append("💡 Удалить МП: /мп_удалить [номер записи]")
     lines.append("💡 Заменить проводящего: /замена Ник ID Время")
     await message.reply("\n".join(lines))
 
@@ -327,9 +330,6 @@ async def cmd_mp_report(message: Message, text: str = ""):
     if not event or event.get("peer_id") != message.peer_id:
         return await message.reply(f"❌ Запись #{ev_id} не найдена в этой беседе.")
 
-    if event.get("user_id") != message.from_id:
-        return await message.reply("❌ Отчёт может сдать только тот, кто занимал и проводил это МП!")
-
     sheets = get_sheets_service()
     m = re.match(r"#(\d+)", event["title"])
     if sheets and m:
@@ -348,4 +348,43 @@ async def cmd_mp_report(message: Message, text: str = ""):
         f"👥 Было людей: {people_count}\n"
         f"⚠️ Проблемы: {issues}\n\n"
         f"📊 Данные записаны в Google Таблицу."
+    )
+
+
+@labeler.message(text=["/мп_удалить <event_id>", "/мп_удалить", "мп_удалить <event_id>", "мп_удалить", "/удалить_мп <event_id>", "/удалить_мп"])
+async def cmd_mp_delete(message: Message, event_id: str = ""):
+    """Удаляет мероприятие по номеру записи из базы и Google Таблицы"""
+    raw = event_id.strip().lstrip("#")
+    if not raw or not raw.isdigit():
+        return await message.reply(
+            "💡 Укажите номер записи для удаления (видно в первом столбце таблицы и в /мп).\n"
+            "Пример: /мп_удалить 5"
+        )
+
+    ev_id = int(raw)
+    event = await Repository.get_event_by_id(ev_id)
+    if not event or event.get("peer_id") != message.peer_id:
+        return await message.reply(f"❌ Запись #{ev_id} не найдена в этой беседе.")
+
+    if OWNER_ID != 0 and message.from_id != OWNER_ID and event.get("user_id") != message.from_id:
+        return await message.reply("❌ Удалить мероприятие может только владелец бота или тот, кто его занимал.")
+
+    await Repository.delete_event_by_id(ev_id)
+
+    sheets = get_sheets_service()
+    m = re.match(r"#(\d+)", event["title"])
+    if sheets:
+        await sheets.delete_mp(
+            event_date=event["event_date"],
+            record_id=ev_id,
+            mp_id=int(m.group(1)) if m else None,
+            time_slot=event["time_slot"],
+        )
+
+    clean_title = re.sub(r"^#\d+\s+", "", event["title"])
+    await message.reply(
+        f"🗑️ Мероприятие удалено!\n\n"
+        f"🆔 Запись: {ev_id}\n"
+        f"🎪 {clean_title} ({event['time_slot']}, {fmt_date(event['event_date'])})\n"
+        f"📊 Строка убрана из Google Таблицы."
     )

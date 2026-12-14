@@ -117,6 +117,14 @@ class Repository:
                 return await cursor.fetchone()
 
     @staticmethod
+    async def delete_event_by_id(event_id: int) -> bool:
+        """Удаляет мероприятие по ID записи"""
+        async with get_db() as db:
+            cursor = await db.execute("DELETE FROM events_mp WHERE id = ?", (event_id,))
+            await db.commit()
+            return cursor.rowcount > 0
+
+    @staticmethod
     async def clear_all_events(peer_id: int) -> int:
         """Полная очистка данных МП в беседе"""
         async with get_db() as db:

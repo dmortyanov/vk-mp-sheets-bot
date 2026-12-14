@@ -53,6 +53,23 @@ def _sheet_title(event_date: str) -> str:
     return datetime.strptime(event_date, "%Y-%m-%d").strftime("%d.%m.%Y")
 
 
+def _time_sort_key(time_str: str) -> tuple:
+    """Ключ сортировки времени: сначала ЧЧ:ММ по возрастанию, затем словесные слоты"""
+    s = str(time_str or "").strip().lower()
+    m = re.match(r"^(\d{1,2})[:.\-](\d{2})$", s)
+    if m:
+        return (0, int(m.group(1)) * 60 + int(m.group(2)), s)
+    if "утр" in s:
+        return (0, 10 * 60, s)
+    if "ден" in s or "днем" in s:
+        return (0, 15 * 60, s)
+    if "вечер" in s:
+        return (0, 19 * 60, s)
+    if "ноч" in s:
+        return (0, 22 * 60, s)
+    return (1, 9999, s)
+
+
 class GoogleSheetsService:
     def __init__(self, credentials_path: str, spreadsheet_id: str):
         self.credentials_path = credentials_path
@@ -210,25 +227,48 @@ class GoogleSheetsService:
                 logger.error(f"Ошибка Google Sheets ({fn.__name__}): {e}")
                 return None
 
+    def _rewrite_sorted(self, ws, rows_to_write: list, clear_extra: int = 0):
+        """Сортирует строки по времени (сверху раньше, снизу позже) и записывает в лист"""
+        ncols = len(HEADERS)
+        normalized = []
+        for r in rows_to_write:
+            padded = list(r) + [""] * (ncols - len(r))
+            normalized.append(padded[:ncols])
+        normalized.sort(key=lambda r: _time_sort_key(r[4]))
+
+        if normalized:
+            ws.update(normalized, f"A{FIRST_DATA_ROW}", value_input_option="USER_ENTERED")
+        if clear_extra > 0:
+            start_clear = FIRST_DATA_ROW + len(normalized)
+            end_clear = start_clear + clear_extra - 1
+            ws.batch_clear([f"A{start_clear}:J{end_clear}"])
+
+    def _sort_day_sheet(self, ws):
+        """Читает заполненные строки листа дня и сортирует их по времени"""
+        all_rows = ws.get(f"A{FIRST_DATA_ROW}:J")
+        filled = [r for r in all_rows if len(r) > 1 and str(r[1]).strip()]
+        if len(filled) > 1:
+            self._rewrite_sorted(ws, filled)
+
     async def add_mp(self, event_date: str, mp_id: int, time_slot: str, nickname: str, record_id: int):
-        """Записывает МП в лист нужной даты (первая свободная строка), в колонку A пишем record_id"""
+        """Записывает МП в лист нужной даты и сортирует строки по времени"""
         def _add():
             ws = self._get_or_create_day_sheet(event_date)
             col_b = ws.col_values(2)[FIRST_DATA_ROW - 1:]
             row = FIRST_DATA_ROW + next((i for i, v in enumerate(col_b) if not str(v).strip()), len(col_b))
-            # Берём название, участников и приз напрямую из справочника
             info = next((r for r in MP_CATALOG_FULL if r[0] == mp_id), None)
             title = info[1] if info else ""
             participants = info[2] if info else ""
             prize = info[3] if info else ""
             ws.update([[record_id, mp_id, title, "", time_slot, "", participants, prize, nickname, ""]],
                       f"A{row}", value_input_option="USER_ENTERED")
-            if row >= FIRST_DATA_ROW + PREFILL_ROWS:  # строка за пределами разметки — оформляем
+            if row >= FIRST_DATA_ROW + PREFILL_ROWS:
                 sid = ws.id
                 self._book().batch_update({"requests": [
                     self._fmt_req(self._rng(sid, row - 1, row, 0, len(HEADERS)), C_CREAM),
                     self._border_req(self._rng(sid, row - 1, row, 0, len(HEADERS))),
                 ]})
+            self._sort_day_sheet(ws)
         await self._run(_add)
 
     async def replace_nickname(self, event_date: str, mp_id: int, time_slot: str, nickname: str):
@@ -245,7 +285,40 @@ class GoogleSheetsService:
             row = self._find_row(ws, mp_id, old_time)
             if row:
                 ws.update_acell(f"E{row}", new_time)
+                self._sort_day_sheet(ws)
         await self._run(_upd)
+
+    async def delete_mp(self, event_date: str, record_id: int, mp_id: Optional[int] = None, time_slot: str = ""):
+        """Удаляет строку МП из листа дня и сдвигает оставшиеся строки вверх"""
+        def _del():
+            try:
+                ws = self._book().worksheet(_sheet_title(event_date))
+            except Exception:
+                return
+            all_rows = ws.get(f"A{FIRST_DATA_ROW}:J")
+            filled = [r for r in all_rows if len(r) > 1 and str(r[1]).strip()]
+            norm_time = time_slot.replace(" ", "")
+            kept = []
+            removed = False
+            for r in filled:
+                if not removed and str(r[0]).strip() == str(record_id):
+                    removed = True
+                    continue
+                kept.append(r)
+            if not removed and mp_id is not None and norm_time:
+                for r in filled:
+                    if (
+                        not removed
+                        and len(r) >= 5
+                        and str(r[1]).strip() == str(mp_id)
+                        and str(r[4]).replace(" ", "") == norm_time
+                    ):
+                        removed = True
+                        continue
+                    kept.append(r)
+            if removed:
+                self._rewrite_sorted(ws, kept, clear_extra=len(filled) - len(kept))
+        await self._run(_del)
 
     async def add_report(self, event_date: str, mp_id: int, time_slot: str, link: str, people_count: str, issues: str):
         """Записывает отчёт о проведении МП: ссылку (D), факт людей (F) и проблемы (J)"""
